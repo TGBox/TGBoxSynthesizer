@@ -19,4 +19,16 @@ target_link_libraries(PluginTests
         juce::juce_recommended_config_flags
 )
 
+# The plugin's shared-code target links JUCE modules privately, so expose its
+# include paths and module definitions to the test executable explicitly.
+target_include_directories(PluginTests
+    PRIVATE
+        $<TARGET_PROPERTY:${PROJECT_NAME},INCLUDE_DIRECTORIES>
+)
+
+target_compile_definitions(PluginTests
+    PRIVATE
+        $<TARGET_PROPERTY:${PROJECT_NAME},COMPILE_DEFINITIONS>
+)
+
 add_test(NAME PluginTests COMMAND PluginTests)
