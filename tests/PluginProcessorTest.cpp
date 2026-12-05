@@ -145,3 +145,60 @@ TEST_CASE("Glide and pitch bend keep the output finite", "[dsp]")
     for (int i = 0; i < buffer.getNumSamples(); ++i)
         REQUIRE(std::isfinite(buffer.getSample(0, i)));
 }
+
+TEST_CASE("LFO targets, effects and macros keep the output finite", "[dsp][modulation]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    PluginAudioProcessor processor;
+    processor.prepareToPlay(48000.0, 256);
+
+    setParameter(processor, ParamIDs::lfoDepth, 1.0f);
+    setParameter(processor, ParamIDs::lfoRate, 20.0f);
+    setParameter(processor, ParamIDs::chorusMix, 1.0f);
+    setParameter(processor, ParamIDs::reverbMix, 1.0f);
+    setParameter(processor, ParamIDs::macroSpace, 1.0f);
+
+    for (int target = 0; target < 3; ++target)
+    {
+        setParameter(processor, ParamIDs::lfoTarget, static_cast<float>(target));
+        setParameter(processor, ParamIDs::macroCharacter, target * 0.5f);
+        const float peak = renderNote(processor, 30, 50 + target * 7);
+        REQUIRE(peak > 0.0f);
+        REQUIRE(peak < 4.0f);
+    }
+}
+
+TEST_CASE("Chorus widens a mono signal and reverb rings on after the note", "[dsp][effects]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    PluginAudioProcessor processor;
+    processor.prepareToPlay(48000.0, 256);
+    setParameter(processor, ParamIDs::chorusMix, 1.0f);
+    setParameter(processor, ParamIDs::reverbMix, 0.6f);
+    setParameter(processor, ParamIDs::ampRelease, 0.01f);
+
+    juce::AudioBuffer<float> buffer(2, 256);
+    float sideEnergy = 0.0f;
+    float tailPeak = 0.0f;
+
+    for (int b = 0; b < 200; ++b)
+    {
+        juce::MidiBuffer midi;
+        if (b == 0)
+            midi.addEvent(juce::MidiMessage::noteOn(1, 57, static_cast<juce::uint8>(100)), 0);
+        if (b == 40)
+            midi.addEvent(juce::MidiMessage::noteOff(1, 57), 0);
+
+        processor.processBlock(buffer, midi);
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+        {
+            const float side = buffer.getSample(0, i) - buffer.getSample(1, i);
+            sideEnergy += side * side;
+            if (b >= 60) // ~0.3 s after note-off, the amp envelope alone has long ended
+                tailPeak = std::max(tailPeak, std::abs(buffer.getSample(0, i)));
+        }
+    }
+
+    REQUIRE(sideEnergy > 0.01f);
+    REQUIRE(tailPeak > 1.0e-4f);
+}

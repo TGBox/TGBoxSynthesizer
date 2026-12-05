@@ -7,6 +7,14 @@
 
 #include <cmath>
 
+/** Destinations the LFO can modulate; order matches the choice parameter. */
+enum class LfoTarget
+{
+    pitch = 0,
+    filter,
+    amplitude
+};
+
 /** Sound parameters handed to every voice once per audio block (plain data, no allocation). */
 struct VoiceSettings
 {
@@ -26,6 +34,10 @@ struct VoiceSettings
     float velocitySensitivity = 0.7f;
 
     float glideSeconds = 0.0f;
+
+    float lfoRateHz = 5.0f;
+    float lfoDepth = 0.0f;
+    LfoTarget lfoTarget = LfoTarget::pitch;
 };
 
 /** State shared by all voices of one synth; touched only on the audio thread. */
@@ -44,7 +56,8 @@ public:
 
 /**
  * Subtractive synth voice: two morphing PolyBLEP oscillators plus noise, a warm ladder lowpass
- * with its own envelope, an amplitude envelope, velocity, pitch bend and glide.
+ * with its own envelope, an amplitude envelope, velocity, pitch bend, glide and a
+ * key-synced sine LFO (vibrato, filter wobble or tremolo).
  */
 class SynthVoice : public juce::SynthesiserVoice
 {
@@ -53,8 +66,13 @@ public:
     static constexpr float pitchBendSemitones = 2.0f;
     static constexpr float filterKeyTracking = 0.5f;
     static constexpr float voiceLevel = 0.2f;
+    static constexpr float lfoMaxPitchSemitones = 1.0f;
+    static constexpr float lfoMaxFilterOctaves = 3.0f;
 
-    explicit SynthVoice(SharedVoiceState& sharedStateToUse) : sharedState(sharedStateToUse) {}
+    explicit SynthVoice(SharedVoiceState& sharedStateToUse) : sharedState(sharedStateToUse)
+    {
+        lfo.setWaveform(Waveform::sine);
+    }
 
     bool canPlaySound(juce::SynthesiserSound* sound) override
     {
@@ -79,6 +97,8 @@ public:
         mixSmoothed.setCurrentAndTargetValue(settings.oscMix);
         noiseSmoothed.setCurrentAndTargetValue(settings.noiseLevel);
         frequencyHz.setCurrentAndTargetValue(440.0f);
+        lfoDepthSmoothed.reset(sampleRate, smoothingSeconds);
+        lfoDepthSmoothed.setCurrentAndTargetValue(settings.lfoDepth);
     }
 
     void setSettings(const VoiceSettings& newSettings) noexcept
@@ -92,6 +112,7 @@ public:
         cutoffSmoothed.setTargetValue(settings.filterCutoffHz);
         mixSmoothed.setTargetValue(settings.oscMix);
         noiseSmoothed.setTargetValue(settings.noiseLevel);
+        lfoDepthSmoothed.setTargetValue(settings.lfoDepth);
     }
 
     void startNote(int midiNoteNumber, float velocity, juce::SynthesiserSound*, int pitchWheelPosition) override
@@ -113,7 +134,10 @@ public:
         pitchWheelMoved(pitchWheelPosition);
 
         if (! wasSounding)
+        {
             filter.reset();
+            lfo.setPhase(0.0); // key sync: every fresh note starts its modulation the same way
+        }
 
         ampEnvelope.noteOn();
         filterEnvelope.noteOn();
@@ -157,7 +181,26 @@ public:
 
         for (int i = 0; i < numSamples; ++i)
         {
-            const double baseHz = static_cast<double>(frequencyHz.getNextValue() * pitchBendFactor);
+            const float lfoDepth = lfoDepthSmoothed.getNextValue();
+            const float lfoValue = lfo.process(settings.lfoRateHz / sampleRate) * lfoDepth;
+            float lfoPitchFactor = 1.0f;
+            float lfoFilterOctaves = 0.0f;
+            float lfoGain = 1.0f;
+            switch (settings.lfoTarget)
+            {
+                case LfoTarget::pitch:
+                    lfoPitchFactor = std::exp2(lfoValue * lfoMaxPitchSemitones / 12.0f);
+                    break;
+                case LfoTarget::filter:
+                    lfoFilterOctaves = lfoValue * lfoMaxFilterOctaves;
+                    break;
+                case LfoTarget::amplitude:
+                    // Tremolo dips the level down from full; depth 1 reaches silence at the trough.
+                    lfoGain = 1.0f - 0.5f * (lfoDepth + lfoValue);
+                    break;
+            }
+
+            const double baseHz = static_cast<double>(frequencyHz.getNextValue() * pitchBendFactor * lfoPitchFactor);
             const float mix = mixSmoothed.getNextValue();
             const float noise = noiseSmoothed.getNextValue();
             osc1.setShape(shape1Smoothed.getNextValue());
@@ -169,10 +212,10 @@ public:
 
             const float filterEnv = filterEnvelope.getNextSample();
             const float cutoff = cutoffSmoothed.getNextValue() * keyTrackingFactor
-                               * std::exp2(settings.filterEnvAmount * filterEnv * filterEnvOctaves);
+                               * std::exp2(settings.filterEnvAmount * filterEnv * filterEnvOctaves + lfoFilterOctaves);
             filter.setCutoff(cutoff);
 
-            const float sample = filter.process(source) * ampEnvelope.getNextSample() * velocityGain * voiceLevel;
+            const float sample = filter.process(source) * ampEnvelope.getNextSample() * velocityGain * lfoGain * voiceLevel;
 
             for (int channel = 0; channel < outputBuffer.getNumChannels(); ++channel)
                 outputBuffer.addSample(channel, startSample + i, sample);
@@ -191,6 +234,7 @@ private:
 
     Oscillator osc1;
     Oscillator osc2;
+    Oscillator lfo;
     WarmLadderFilter filter;
     juce::ADSR ampEnvelope;
     juce::ADSR filterEnvelope;
@@ -202,6 +246,7 @@ private:
     juce::SmoothedValue<float> noiseSmoothed;
     juce::SmoothedValue<float> shape1Smoothed;
     juce::SmoothedValue<float> shape2Smoothed;
+    juce::SmoothedValue<float> lfoDepthSmoothed;
 
     float pitchBendFactor = 1.0f;
     float keyTrackingFactor = 1.0f;

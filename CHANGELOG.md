@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.4.0
+
+- 2026-12-05 (736c281): feat(modulation): LFO, stereo chorus, reverb and two macro knobs
+
 ## SemVer v0.3.0
 
-- 2026-12-05 (1748cef): feat(sound): morphing oscillator shape instead of fixed waveform choice
+- 2026-12-05 (5ccc064): feat(sound): morphing oscillator shape instead of fixed waveform choice
 
 ## SemVer v0.2.0
 

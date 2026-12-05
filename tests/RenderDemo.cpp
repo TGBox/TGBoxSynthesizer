@@ -33,6 +33,12 @@ TEST_CASE("Render demo WAV", "[.demo]")
     PluginAudioProcessor processor;
     processor.prepareToPlay(sampleRate, blockSize);
     setParameter(processor, ParamIDs::ampRelease, 0.8f);
+    // Pad: slow filter LFO, chorus and some room.
+    setParameter(processor, ParamIDs::lfoTarget, 1.0f);
+    setParameter(processor, ParamIDs::lfoRate, 0.4f);
+    setParameter(processor, ParamIDs::lfoDepth, 0.35f);
+    setParameter(processor, ParamIDs::chorusMix, 0.7f);
+    setParameter(processor, ParamIDs::macroSpace, 0.5f);
 
     // Pad chords (C minor, A flat major, E flat major, B flat major), then a plucky mono bass line.
     std::vector<NoteEvent> events;
@@ -45,7 +51,7 @@ TEST_CASE("Render demo WAV", "[.demo]")
     for (int n = 0; n < 8; ++n)
         events.push_back({ 6.5 + n * 0.25, 0.2, bassLine[n] });
 
-    const double totalSeconds = 9.5;
+    const double totalSeconds = 10.5;
     const int totalSamples = static_cast<int>(totalSeconds * sampleRate);
     juce::AudioBuffer<float> output(2, totalSamples);
     juce::AudioBuffer<float> block(2, blockSize);
@@ -63,6 +69,9 @@ TEST_CASE("Render demo WAV", "[.demo]")
             setParameter(processor, ParamIDs::filterSustain, 0.0f);
             setParameter(processor, ParamIDs::filterResonance, 0.45f);
             setParameter(processor, ParamIDs::ampRelease, 0.1f);
+            setParameter(processor, ParamIDs::lfoDepth, 0.0f);
+            setParameter(processor, ParamIDs::chorusMix, 0.0f);
+            setParameter(processor, ParamIDs::macroSpace, 0.1f);
         }
 
         juce::MidiBuffer midi;

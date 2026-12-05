@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "dsp/MonoPolySynthesiser.h"
+#include "dsp/StereoChorus.h"
 #include "dsp/SynthVoice.h"
 
 /**
@@ -73,6 +74,13 @@ private:
         std::atomic<float>* ampSustain = nullptr;
         std::atomic<float>* ampRelease = nullptr;
         std::atomic<float>* velocity = nullptr;
+        std::atomic<float>* lfoRate = nullptr;
+        std::atomic<float>* lfoDepth = nullptr;
+        std::atomic<float>* lfoTarget = nullptr;
+        std::atomic<float>* chorusMix = nullptr;
+        std::atomic<float>* reverbMix = nullptr;
+        std::atomic<float>* macroCharacter = nullptr;
+        std::atomic<float>* macroSpace = nullptr;
         std::atomic<float>* glide = nullptr;
         std::atomic<float>* playMode = nullptr;
         std::atomic<float>* gain = nullptr;
@@ -82,6 +90,11 @@ private:
     SharedVoiceState sharedVoiceState;
     MonoPolySynthesiser synth;
     juce::SmoothedValue<float> masterGain;
+    StereoChorus chorus;
+    juce::Reverb reverb;
+
+    /** Applies chorus and reverb mix values, including the "Raum" macro. */
+    void updateEffects() noexcept;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginAudioProcessor)
 };

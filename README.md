@@ -6,6 +6,7 @@ A synthesizer VST plugin.
 
 - **Typ:** Subtraktiver Synthesizer / Instrument (`IS_SYNTH TRUE`, 16 Stimmen, Poly/Mono mit Glide)
 - **Klang:** 2 bandbegrenzte Oszillatoren mit stufenlos morphender Form (Sinus → Dreieck → Sägezahn → Rechteck) + Rauschen, 24-dB-Ladder-Tiefpass mit eigener Hüllkurve, Verstärker-Hüllkurve, Anschlagdynamik, Pitch-Bend (±2 Halbtöne)
+- **Bewegung & Raum:** LFO (Tonhöhe, Filter oder Lautstärke), Stereo-Chorus, Hall, Makro-Regler „Charakter“ (dunkel ↔ hell) und „Raum“ (mehr Hall, Raumgröße, Chorus)
 - **C++-Standard:** C++20
 - **Parameter-Management:** `juce::AudioProcessorValueTreeState` (APVTS) mit XML-State-Persistenz
 

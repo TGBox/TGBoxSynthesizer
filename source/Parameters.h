@@ -27,6 +27,16 @@ inline constexpr const char* ampSustain = "ampSustain";
 inline constexpr const char* ampRelease = "ampRelease";
 inline constexpr const char* velocity = "velocity";
 
+inline constexpr const char* lfoRate = "lfoRate";
+inline constexpr const char* lfoDepth = "lfoDepth";
+inline constexpr const char* lfoTarget = "lfoTarget";
+
+inline constexpr const char* chorusMix = "chorusMix";
+inline constexpr const char* reverbMix = "reverbMix";
+
+inline constexpr const char* macroCharacter = "macroCharacter";
+inline constexpr const char* macroSpace = "macroSpace";
+
 inline constexpr const char* glide = "glide";
 inline constexpr const char* playMode = "playMode";
 inline constexpr const char* gain = "gain";

@@ -86,6 +86,13 @@ PluginAudioProcessor::PluginAudioProcessor()
     params.ampSustain = pointer(ParamIDs::ampSustain);
     params.ampRelease = pointer(ParamIDs::ampRelease);
     params.velocity = pointer(ParamIDs::velocity);
+    params.lfoRate = pointer(ParamIDs::lfoRate);
+    params.lfoDepth = pointer(ParamIDs::lfoDepth);
+    params.lfoTarget = pointer(ParamIDs::lfoTarget);
+    params.chorusMix = pointer(ParamIDs::chorusMix);
+    params.reverbMix = pointer(ParamIDs::reverbMix);
+    params.macroCharacter = pointer(ParamIDs::macroCharacter);
+    params.macroSpace = pointer(ParamIDs::macroSpace);
     params.glide = pointer(ParamIDs::glide);
     params.playMode = pointer(ParamIDs::playMode);
     params.gain = pointer(ParamIDs::gain);
@@ -129,6 +136,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginAudioProcessor::create
     layout.add(makeTime(ParamIDs::ampRelease, "Release", 0.005f, 8.0f, 0.4f));
     layout.add(makePercent(ParamIDs::velocity, "Anschlagdynamik", 0.7f));
 
+    // Modulation
+    layout.add(makeFloat(ParamIDs::lfoRate, "LFO Tempo",
+                         juce::NormalisableRange<float>(0.05f, 20.0f, 0.001f, 0.35f), 5.0f, "Hz"));
+    layout.add(makePercent(ParamIDs::lfoDepth, "LFO Tiefe", 0.0f));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID(ParamIDs::lfoTarget, 1), "LFO Ziel",
+        juce::StringArray { utf8("Tonhöhe"), "Filter", utf8("Lautstärke") }, 0));
+
+    // Effects
+    layout.add(makePercent(ParamIDs::chorusMix, "Chorus", 0.0f));
+    layout.add(makePercent(ParamIDs::reverbMix, "Hall", 0.0f));
+
+    // Macros: "Charakter" is neutral at 0.5 (darker below, brighter and sharper above);
+    // "Raum" adds reverb, a larger room and chorus on top of the effect knobs.
+    layout.add(makePercent(ParamIDs::macroCharacter, "Charakter", 0.5f));
+    layout.add(makePercent(ParamIDs::macroSpace, "Raum", 0.0f));
+
     // Performance and output
     layout.add(makeTime(ParamIDs::glide, "Glide", 0.0f, 2.0f, 0.0f));
     layout.add(std::make_unique<juce::AudioParameterChoice>(
@@ -156,7 +180,32 @@ VoiceSettings PluginAudioProcessor::readVoiceSettings() const noexcept
     settings.ampEnvelope = toEnvelope(params.ampAttack, params.ampDecay, params.ampSustain, params.ampRelease);
     settings.velocitySensitivity = params.velocity->load();
     settings.glideSeconds = params.glide->load();
+    settings.lfoRateHz = params.lfoRate->load();
+    settings.lfoDepth = params.lfoDepth->load();
+    settings.lfoTarget = static_cast<LfoTarget>(juce::jlimit(0, 2, juce::roundToInt(params.lfoTarget->load())));
+
+    // Macro "Charakter": -1 (dark, soft) .. +1 (bright, resonant, punchy filter envelope).
+    const float character = 2.0f * params.macroCharacter->load() - 1.0f;
+    settings.filterCutoffHz = juce::jlimit(20.0f, 20000.0f, settings.filterCutoffHz * std::exp2(2.5f * character));
+    settings.filterResonance = juce::jlimit(0.0f, 1.0f, settings.filterResonance + 0.25f * juce::jmax(0.0f, character));
+    settings.filterEnvAmount = juce::jlimit(-1.0f, 1.0f, settings.filterEnvAmount + 0.25f * character);
     return settings;
+}
+
+void PluginAudioProcessor::updateEffects() noexcept
+{
+    const float space = params.macroSpace->load();
+    const float reverbAmount = juce::jlimit(0.0f, 1.0f, params.reverbMix->load() + 0.5f * space);
+
+    chorus.setMix(juce::jlimit(0.0f, 1.0f, params.chorusMix->load() + 0.4f * space));
+
+    juce::Reverb::Parameters reverbParameters;
+    reverbParameters.roomSize = 0.5f + 0.45f * space;
+    reverbParameters.damping = 0.45f;
+    reverbParameters.width = 1.0f;
+    reverbParameters.wetLevel = 0.45f * reverbAmount;
+    reverbParameters.dryLevel = 1.0f - 0.4f * reverbAmount;
+    reverb.setParameters(reverbParameters);
 }
 
 const juce::String PluginAudioProcessor::getName() const
@@ -181,7 +230,8 @@ bool PluginAudioProcessor::isMidiEffect() const
 
 double PluginAudioProcessor::getTailLengthSeconds() const
 {
-    return static_cast<double>(params.ampRelease->load());
+    constexpr double reverbTailSeconds = 4.0;
+    return static_cast<double>(params.ampRelease->load()) + reverbTailSeconds;
 }
 
 int PluginAudioProcessor::getNumPrograms()
@@ -212,7 +262,6 @@ void PluginAudioProcessor::changeProgramName(int index, const juce::String& newN
 
 void PluginAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
-    juce::ignoreUnused(samplesPerBlock);
     synth.setCurrentPlaybackSampleRate(sampleRate);
 
     const auto settings = readVoiceSettings();
@@ -224,6 +273,11 @@ void PluginAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
             voice->prepareToPlay(sampleRate);
         }
     }
+
+    chorus.prepare(sampleRate, samplesPerBlock);
+    reverb.setSampleRate(sampleRate);
+    reverb.reset();
+    updateEffects();
 
     masterGain.reset(sampleRate, 0.02);
     masterGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(params.gain->load(), -60.0f));
@@ -255,6 +309,13 @@ void PluginAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 
     synth.setMonophonic(juce::roundToInt(params.playMode->load()) == 1);
     synth.renderNextBlock(buffer, midiMessages, 0, buffer.getNumSamples());
+
+    updateEffects();
+    chorus.process(buffer);
+    if (buffer.getNumChannels() >= 2)
+        reverb.processStereo(buffer.getWritePointer(0), buffer.getWritePointer(1), buffer.getNumSamples());
+    else
+        reverb.processMono(buffer.getWritePointer(0), buffer.getNumSamples());
 
     masterGain.setTargetValue(juce::Decibels::decibelsToGain(params.gain->load(), -60.0f));
     masterGain.applyGain(buffer, buffer.getNumSamples());

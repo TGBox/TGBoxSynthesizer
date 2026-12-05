@@ -32,6 +32,12 @@ PluginAudioProcessorEditor::PluginAudioProcessorEditor(PluginAudioProcessor& p)
     titleLabel.setColour(juce::Label::textColourId, Palette::accent);
     addAndMakeVisible(titleLabel);
 
+    // Global controls first, then the signal flow left to right, top to bottom.
+    addGroup("Makros", { { ParamIDs::macroCharacter, "Charakter" },
+                         { ParamIDs::macroSpace, "Raum" } });
+    addGroup("Spiel", { { ParamIDs::playMode, "Modus" },
+                        { ParamIDs::glide, "Glide" },
+                        { ParamIDs::gain, utf8("Lautstärke") } });
     addGroup("Oszillatoren", { { ParamIDs::osc1Shape, "Form 1" },
                                { ParamIDs::osc2Shape, "Form 2" },
                                { ParamIDs::osc2Octave, "Oktave 2" },
@@ -50,16 +56,18 @@ PluginAudioProcessorEditor::PluginAudioProcessorEditor(PluginAudioProcessor& p)
                                    { ParamIDs::ampSustain, "Sustain" },
                                    { ParamIDs::ampRelease, "Release" },
                                    { ParamIDs::velocity, "Dynamik" } });
-    addGroup("Spiel", { { ParamIDs::playMode, "Modus" },
-                        { ParamIDs::glide, "Glide" },
-                        { ParamIDs::gain, utf8("Lautstärke") } });
+    addGroup("LFO", { { ParamIDs::lfoTarget, "Ziel" },
+                      { ParamIDs::lfoRate, "Tempo" },
+                      { ParamIDs::lfoDepth, "Tiefe" } });
+    addGroup("Effekte", { { ParamIDs::chorusMix, "Chorus" },
+                          { ParamIDs::reverbMix, "Hall" } });
 
     keyboardComponent.setKeyWidth(18.0f);
     addAndMakeVisible(keyboardComponent);
 
     setResizable(true, true);
-    setResizeLimits(760, 440, 1600, 900);
-    setSize(960, 520);
+    setResizeLimits(820, 600, 1700, 1100);
+    setSize(1000, 700);
 }
 
 void PluginAudioProcessorEditor::addGroup(const juce::String& title,
@@ -185,11 +193,14 @@ void PluginAudioProcessorEditor::resized()
     keyboardComponent.setBounds(area.removeFromBottom(keyboardHeight));
     area.removeFromBottom(8);
 
-    auto topRow = area.removeFromTop((area.getHeight() - 8) / 2);
-    area.removeFromTop(8);
+    constexpr int rowGap = 8;
+    const int rowHeight = (area.getHeight() - 2 * rowGap) / 3;
 
-    // Signal flow reads left to right, top to bottom.
-    layoutRow(topRow, 0, 2);
-    layoutRow(area, 2, 2);
+    // Row 1: macros and performance; rows 2 and 3 follow the signal flow.
+    layoutRow(area.removeFromTop(rowHeight).withTrimmedRight(area.getWidth() / 3), 0, 2);
+    area.removeFromTop(rowGap);
+    layoutRow(area.removeFromTop(rowHeight), 2, 2);
+    area.removeFromTop(rowGap);
+    layoutRow(area, 4, 3);
     repaint();
 }
