@@ -2,7 +2,8 @@
 
 ## SemVer v0.1.1
 
-- 2026-12-05 (1564457): fix(tests): expose JUCE include paths to test target
+- 2026-12-05 (2ec5cee): ci: repair merged lines that made the workflow invalid YAML
+- 2026-12-05 (cea668f): fix(tests): expose JUCE include paths to test target
 
 ## SemVer v0.1.0
 

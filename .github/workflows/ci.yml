@@ -9,7 +9,8 @@ on:
 jobs:
   build-and-test:
     name: Build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}    strategy:
+    runs-on: ${{ matrix.os }}
+    strategy:
       fail-fast: false
       matrix:
         os: [ windows-latest, macos-latest, ubuntu-latest ]
@@ -40,7 +41,8 @@ jobs:
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build Plugin and Tests        run: cmake --build build --config Release --parallel
+      - name: Build Plugin and Tests
+        run: cmake --build build --config Release --parallel
 
       - name: Run Catch2 Tests
         run: ctest --test-dir build -C Release --output-on-failure
