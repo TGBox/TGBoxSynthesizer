@@ -8,8 +8,6 @@
 
 namespace
 {
-const juce::StringArray waveformNames { "Sinus", "Dreieck", utf8("S\u00e4gezahn"), "Rechteck" };
-
 std::unique_ptr<juce::AudioParameterFloat> makeFloat(const char* id,
                                                      const juce::String& name,
                                                      juce::NormalisableRange<float> range,
@@ -19,6 +17,23 @@ std::unique_ptr<juce::AudioParameterFloat> makeFloat(const char* id,
     return std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID(id, 1), name, range, defaultValue,
         juce::AudioParameterFloatAttributes().withLabel(label));
+}
+
+std::unique_ptr<juce::AudioParameterFloat> makeShape(const char* id, const juce::String& name)
+{
+    // Shows the waveform name at the four corners and "A/B" while morphing in between.
+    auto toText = [](float value, int) {
+        static const char* const names[] = { "Sinus", "Dreieck", "Säge", "Rechteck" };
+        const int lower = juce::jlimit(0, 3, static_cast<int>(value + 0.05f));
+        const float offset = value - static_cast<float>(lower);
+        if (std::abs(offset) < 0.05f || lower == 3)
+            return utf8(names[lower]);
+        return utf8(names[lower]) + "/" + utf8(names[lower + 1]);
+    };
+
+    return std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID(id, 1), name, juce::NormalisableRange<float>(0.0f, 3.0f, 0.001f), 2.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(toText));
 }
 
 std::unique_ptr<juce::AudioParameterFloat> makeTime(const char* id, const juce::String& name,
@@ -31,11 +46,6 @@ std::unique_ptr<juce::AudioParameterFloat> makeTime(const char* id, const juce::
 std::unique_ptr<juce::AudioParameterFloat> makePercent(const char* id, const juce::String& name, float defaultValue)
 {
     return makeFloat(id, name, juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), defaultValue);
-}
-
-Waveform toWaveform(const std::atomic<float>* value) noexcept
-{
-    return static_cast<Waveform>(juce::jlimit(0, 3, juce::roundToInt(value->load())));
 }
 
 juce::ADSR::Parameters toEnvelope(const std::atomic<float>* attack, const std::atomic<float>* decay,
@@ -58,8 +68,8 @@ PluginAudioProcessor::PluginAudioProcessor()
         return value;
     };
 
-    params.osc1Wave = pointer(ParamIDs::osc1Wave);
-    params.osc2Wave = pointer(ParamIDs::osc2Wave);
+    params.osc1Shape = pointer(ParamIDs::osc1Shape);
+    params.osc2Shape = pointer(ParamIDs::osc2Shape);
     params.osc2Octave = pointer(ParamIDs::osc2Octave);
     params.osc2Detune = pointer(ParamIDs::osc2Detune);
     params.oscMix = pointer(ParamIDs::oscMix);
@@ -91,10 +101,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginAudioProcessor::create
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
     // Oscillators
-    layout.add(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID(ParamIDs::osc1Wave, 1), "Oszillator 1 Welle", waveformNames, 2));
-    layout.add(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID(ParamIDs::osc2Wave, 1), "Oszillator 2 Welle", waveformNames, 2));
+    // Shape morphs continuously: 0 sine, 1 triangle, 2 saw, 3 square.
+    layout.add(makeShape(ParamIDs::osc1Shape, "Oszillator 1 Form"));
+    layout.add(makeShape(ParamIDs::osc2Shape, "Oszillator 2 Form"));
     layout.add(std::make_unique<juce::AudioParameterInt>(
         juce::ParameterID(ParamIDs::osc2Octave, 1), "Oszillator 2 Oktave", -2, 2, 0));
     layout.add(makeFloat(ParamIDs::osc2Detune, "Oszillator 2 Verstimmung",
@@ -133,8 +142,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginAudioProcessor::create
 VoiceSettings PluginAudioProcessor::readVoiceSettings() const noexcept
 {
     VoiceSettings settings;
-    settings.osc1Wave = toWaveform(params.osc1Wave);
-    settings.osc2Wave = toWaveform(params.osc2Wave);
+    settings.osc1Shape = params.osc1Shape->load();
+    settings.osc2Shape = params.osc2Shape->load();
     settings.osc2Octave = juce::roundToInt(params.osc2Octave->load());
     settings.osc2DetuneCents = params.osc2Detune->load();
     settings.oscMix = params.oscMix->load();

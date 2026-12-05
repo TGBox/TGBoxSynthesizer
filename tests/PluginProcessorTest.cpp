@@ -104,7 +104,7 @@ void setParameter(PluginAudioProcessor& processor, const char* id, float value)
 }
 } // namespace
 
-TEST_CASE("Every waveform, max resonance and mono mode render finite, bounded audio", "[dsp]")
+TEST_CASE("Every shape, max resonance and mono mode render finite, bounded audio", "[dsp]")
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
     PluginAudioProcessor processor;
@@ -116,8 +116,8 @@ TEST_CASE("Every waveform, max resonance and mono mode render finite, bounded au
 
     for (int wave = 0; wave < 4; ++wave)
     {
-        setParameter(processor, ParamIDs::osc1Wave, static_cast<float>(wave));
-        setParameter(processor, ParamIDs::osc2Wave, static_cast<float>(wave));
+        setParameter(processor, ParamIDs::osc1Shape, static_cast<float>(wave));
+        setParameter(processor, ParamIDs::osc2Shape, static_cast<float>(wave) * 0.75f + 0.4f);
         setParameter(processor, ParamIDs::playMode, static_cast<float>(wave % 2));
 
         const float peak = renderNote(processor, 40, 36 + wave * 12);

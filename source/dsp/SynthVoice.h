@@ -10,8 +10,8 @@
 /** Sound parameters handed to every voice once per audio block (plain data, no allocation). */
 struct VoiceSettings
 {
-    Waveform osc1Wave = Waveform::saw;
-    Waveform osc2Wave = Waveform::saw;
+    float osc1Shape = 2.0f; // 0 sine, 1 triangle, 2 saw, 3 square
+    float osc2Shape = 2.0f;
     int osc2Octave = 0;
     float osc2DetuneCents = 7.0f;
     float oscMix = 0.5f;
@@ -43,7 +43,7 @@ public:
 };
 
 /**
- * Subtractive synth voice: two PolyBLEP oscillators plus noise, a warm ladder lowpass
+ * Subtractive synth voice: two morphing PolyBLEP oscillators plus noise, a warm ladder lowpass
  * with its own envelope, an amplitude envelope, velocity, pitch bend and glide.
  */
 class SynthVoice : public juce::SynthesiserVoice
@@ -71,6 +71,10 @@ public:
         cutoffSmoothed.reset(sampleRate, smoothingSeconds);
         mixSmoothed.reset(sampleRate, smoothingSeconds);
         noiseSmoothed.reset(sampleRate, smoothingSeconds);
+        shape1Smoothed.reset(sampleRate, smoothingSeconds);
+        shape2Smoothed.reset(sampleRate, smoothingSeconds);
+        shape1Smoothed.setCurrentAndTargetValue(settings.osc1Shape);
+        shape2Smoothed.setCurrentAndTargetValue(settings.osc2Shape);
         cutoffSmoothed.setCurrentAndTargetValue(settings.filterCutoffHz);
         mixSmoothed.setCurrentAndTargetValue(settings.oscMix);
         noiseSmoothed.setCurrentAndTargetValue(settings.noiseLevel);
@@ -80,8 +84,8 @@ public:
     void setSettings(const VoiceSettings& newSettings) noexcept
     {
         settings = newSettings;
-        osc1.setWaveform(settings.osc1Wave);
-        osc2.setWaveform(settings.osc2Wave);
+        shape1Smoothed.setTargetValue(settings.osc1Shape);
+        shape2Smoothed.setTargetValue(settings.osc2Shape);
         filter.setResonance(settings.filterResonance);
         ampEnvelope.setParameters(settings.ampEnvelope);
         filterEnvelope.setParameters(settings.filterEnvelope);
@@ -156,6 +160,8 @@ public:
             const double baseHz = static_cast<double>(frequencyHz.getNextValue() * pitchBendFactor);
             const float mix = mixSmoothed.getNextValue();
             const float noise = noiseSmoothed.getNextValue();
+            osc1.setShape(shape1Smoothed.getNextValue());
+            osc2.setShape(shape2Smoothed.getNextValue());
 
             const float oscillators = (1.0f - mix) * osc1.process(baseHz / sampleRate)
                                     + mix * osc2.process(baseHz * detuneFactor / sampleRate);
@@ -194,6 +200,8 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmoothed { 2000.0f };
     juce::SmoothedValue<float> mixSmoothed;
     juce::SmoothedValue<float> noiseSmoothed;
+    juce::SmoothedValue<float> shape1Smoothed;
+    juce::SmoothedValue<float> shape2Smoothed;
 
     float pitchBendFactor = 1.0f;
     float keyTrackingFactor = 1.0f;

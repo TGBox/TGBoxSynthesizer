@@ -1,8 +1,12 @@
 # Changelog
 
+## SemVer v0.3.0
+
+- 2026-12-05 (1748cef): feat(sound): morphing oscillator shape instead of fixed waveform choice
+
 ## SemVer v0.2.0
 
-- 2026-12-05 (dfc9a11): feat(sound): subtractive synth engine with dual oscillators and ladder filter
+- 2026-12-05 (bf50a8e): feat(sound): subtractive synth engine with dual oscillators and ladder filter
 
 ## SemVer v0.1.1
 

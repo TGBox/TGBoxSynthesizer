@@ -6,8 +6,8 @@
  */
 namespace ParamIDs
 {
-inline constexpr const char* osc1Wave = "osc1Wave";
-inline constexpr const char* osc2Wave = "osc2Wave";
+inline constexpr const char* osc1Shape = "osc1Shape";
+inline constexpr const char* osc2Shape = "osc2Shape";
 inline constexpr const char* osc2Octave = "osc2Octave";
 inline constexpr const char* osc2Detune = "osc2Detune";
 inline constexpr const char* oscMix = "oscMix";

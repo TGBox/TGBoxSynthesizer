@@ -5,7 +5,7 @@ A synthesizer VST plugin.
 ## Architektur & Plugin-Typ
 
 - **Typ:** Subtraktiver Synthesizer / Instrument (`IS_SYNTH TRUE`, 16 Stimmen, Poly/Mono mit Glide)
-- **Klang:** 2 bandbegrenzte Oszillatoren (Sinus, Dreieck, Sägezahn, Rechteck) + Rauschen, 24-dB-Ladder-Tiefpass mit eigener Hüllkurve, Verstärker-Hüllkurve, Anschlagdynamik, Pitch-Bend (±2 Halbtöne)
+- **Klang:** 2 bandbegrenzte Oszillatoren mit stufenlos morphender Form (Sinus → Dreieck → Sägezahn → Rechteck) + Rauschen, 24-dB-Ladder-Tiefpass mit eigener Hüllkurve, Verstärker-Hüllkurve, Anschlagdynamik, Pitch-Bend (±2 Halbtöne)
 - **C++-Standard:** C++20
 - **Parameter-Management:** `juce::AudioProcessorValueTreeState` (APVTS) mit XML-State-Persistenz
 

@@ -29,12 +29,12 @@ std::vector<float> sine(double frequency, int numSamples)
 }
 } // namespace
 
-TEST_CASE("Oscillator waveforms stay within [-1.1, 1.1] and run at the requested pitch", "[dsp][oscillator]")
+TEST_CASE("Oscillator shapes (pure and blended) stay within [-1.1, 1.1] and run at the requested pitch", "[dsp][oscillator]")
 {
-    for (const auto waveform : { Waveform::sine, Waveform::triangle, Waveform::saw, Waveform::square })
+    for (const float shape : { 0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f })
     {
         Oscillator osc;
-        osc.setWaveform(waveform);
+        osc.setShape(shape);
         osc.setPhase(0.25);
 
         int risingZeroCrossings = 0;

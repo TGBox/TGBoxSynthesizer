@@ -55,8 +55,8 @@ private:
     /** Raw parameter values, cached once so the audio thread never looks up IDs by string. */
     struct ParameterPointers
     {
-        std::atomic<float>* osc1Wave = nullptr;
-        std::atomic<float>* osc2Wave = nullptr;
+        std::atomic<float>* osc1Shape = nullptr;
+        std::atomic<float>* osc2Shape = nullptr;
         std::atomic<float>* osc2Octave = nullptr;
         std::atomic<float>* osc2Detune = nullptr;
         std::atomic<float>* oscMix = nullptr;

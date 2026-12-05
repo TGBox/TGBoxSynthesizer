@@ -32,8 +32,8 @@ PluginAudioProcessorEditor::PluginAudioProcessorEditor(PluginAudioProcessor& p)
     titleLabel.setColour(juce::Label::textColourId, Palette::accent);
     addAndMakeVisible(titleLabel);
 
-    addGroup("Oszillatoren", { { ParamIDs::osc1Wave, "Welle 1" },
-                               { ParamIDs::osc2Wave, "Welle 2" },
+    addGroup("Oszillatoren", { { ParamIDs::osc1Shape, "Form 1" },
+                               { ParamIDs::osc2Shape, "Form 2" },
                                { ParamIDs::osc2Octave, "Oktave 2" },
                                { ParamIDs::osc2Detune, "Stimmung" },
                                { ParamIDs::oscMix, "Mix 1/2" },

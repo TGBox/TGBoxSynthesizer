@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-/** Waveforms offered by Oscillator; order matches the choice parameters. */
+/** Waveforms on the oscillator's shape axis: shape 0 = sine ... 3 = square. */
 enum class Waveform
 {
     sine = 0,
@@ -14,13 +14,17 @@ enum class Waveform
 };
 
 /**
- * Free-running oscillator with PolyBLEP band-limiting for saw and square.
- * Real-time safe: no allocations, phase kept in [0, 1).
+ * Free-running morphing oscillator. A continuous shape value in [0, 3] crossfades
+ * between neighbouring waveforms (sine, triangle, saw, square); saw and square are
+ * band-limited with PolyBLEP. Real-time safe: no allocations, phase kept in [0, 1).
  */
 class Oscillator
 {
 public:
-    void setWaveform(Waveform newWaveform) noexcept { waveform = newWaveform; }
+    void setWaveform(Waveform newWaveform) noexcept { shape = static_cast<float>(newWaveform); }
+
+    /** Continuous shape in [0, 3]: 0 sine, 1 triangle, 2 saw, 3 square, blended in between. */
+    void setShape(float newShape) noexcept { shape = juce::jlimit(0.0f, 3.0f, newShape); }
 
     void setPhase(double newPhase) noexcept { phase = newPhase - std::floor(newPhase); }
 
@@ -28,32 +32,12 @@ public:
     float process(double phaseIncrement) noexcept
     {
         const double dt = juce::jlimit(0.0, 0.5, phaseIncrement);
-        float value = 0.0f;
+        const int lower = juce::jmin(2, static_cast<int>(shape));
+        const float blend = shape - static_cast<float>(lower);
 
-        switch (waveform)
-        {
-            case Waveform::sine:
-                value = static_cast<float>(std::sin(juce::MathConstants<double>::twoPi * phase));
-                break;
-
-            case Waveform::triangle:
-                // Harmonics fall off at 12 dB/octave, so the naive shape aliases very little.
-                value = static_cast<float>(1.0 - 4.0 * std::abs(phase - 0.5));
-                break;
-
-            case Waveform::saw:
-                value = static_cast<float>(2.0 * phase - 1.0 - polyBlep(phase, dt));
-                break;
-
-            case Waveform::square:
-            {
-                double square = phase < 0.5 ? 1.0 : -1.0;
-                square += polyBlep(phase, dt);
-                square -= polyBlep(std::fmod(phase + 0.5, 1.0), dt);
-                value = static_cast<float>(square);
-                break;
-            }
-        }
+        float value = waveform(static_cast<Waveform>(lower), dt);
+        if (blend > 0.0f)
+            value += blend * (waveform(static_cast<Waveform>(lower + 1), dt) - value);
 
         phase += dt;
         if (phase >= 1.0)
@@ -63,6 +47,31 @@ public:
     }
 
 private:
+    float waveform(Waveform type, double dt) const noexcept
+    {
+        switch (type)
+        {
+            case Waveform::sine:
+                return static_cast<float>(std::sin(juce::MathConstants<double>::twoPi * phase));
+
+            case Waveform::triangle:
+                // Harmonics fall off at 12 dB/octave, so the naive shape aliases very little.
+                return static_cast<float>(1.0 - 4.0 * std::abs(phase - 0.5));
+
+            case Waveform::saw:
+                return static_cast<float>(2.0 * phase - 1.0 - polyBlep(phase, dt));
+
+            case Waveform::square:
+            {
+                double square = phase < 0.5 ? 1.0 : -1.0;
+                square += polyBlep(phase, dt);
+                square -= polyBlep(std::fmod(phase + 0.5, 1.0), dt);
+                return static_cast<float>(square);
+            }
+        }
+        return 0.0f;
+    }
+
     /** Polynomial band-limited step residual around a discontinuity at phase 0. */
     static double polyBlep(double t, double dt) noexcept
     {
@@ -84,6 +93,6 @@ private:
         return 0.0;
     }
 
-    Waveform waveform = Waveform::saw;
+    float shape = static_cast<float>(Waveform::saw);
     double phase = 0.0;
 };
