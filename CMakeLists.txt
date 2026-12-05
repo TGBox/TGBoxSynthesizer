@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(tgboxsynthesizer VERSION 0.1.1 LANGUAGES C CXX)
+project(tgboxsynthesizer VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,7 +41,18 @@ target_sources(${PROJECT_NAME}
         source/PluginProcessor.h
         source/PluginEditor.cpp
         source/PluginEditor.h
+        source/Parameters.h
+        source/Utf8.h
+        source/dsp/MonoPolySynthesiser.h
+        source/dsp/Oscillator.h
         source/dsp/SynthVoice.h
+        source/dsp/WarmLadderFilter.h
+)
+
+# German UI text contains umlauts; make MSVC read sources as UTF-8.
+target_compile_options(${PROJECT_NAME}
+    PUBLIC
+        $<$<CXX_COMPILER_ID:MSVC>:/utf-8>
 )
 
 target_include_directories(${PROJECT_NAME}

@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "dsp/MonoPolySynthesiser.h"
 #include "dsp/SynthVoice.h"
 
 /**
@@ -45,8 +46,42 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     juce::MidiKeyboardState keyboardState;
 
+    static constexpr int numVoices = 16;
+
+    /** Reads the current parameter values into the settings every voice uses. */
+    VoiceSettings readVoiceSettings() const noexcept;
+
 private:
-    juce::Synthesiser synth;
+    /** Raw parameter values, cached once so the audio thread never looks up IDs by string. */
+    struct ParameterPointers
+    {
+        std::atomic<float>* osc1Wave = nullptr;
+        std::atomic<float>* osc2Wave = nullptr;
+        std::atomic<float>* osc2Octave = nullptr;
+        std::atomic<float>* osc2Detune = nullptr;
+        std::atomic<float>* oscMix = nullptr;
+        std::atomic<float>* noiseLevel = nullptr;
+        std::atomic<float>* filterCutoff = nullptr;
+        std::atomic<float>* filterResonance = nullptr;
+        std::atomic<float>* filterEnvAmount = nullptr;
+        std::atomic<float>* filterAttack = nullptr;
+        std::atomic<float>* filterDecay = nullptr;
+        std::atomic<float>* filterSustain = nullptr;
+        std::atomic<float>* filterRelease = nullptr;
+        std::atomic<float>* ampAttack = nullptr;
+        std::atomic<float>* ampDecay = nullptr;
+        std::atomic<float>* ampSustain = nullptr;
+        std::atomic<float>* ampRelease = nullptr;
+        std::atomic<float>* velocity = nullptr;
+        std::atomic<float>* glide = nullptr;
+        std::atomic<float>* playMode = nullptr;
+        std::atomic<float>* gain = nullptr;
+    };
+
+    ParameterPointers params;
+    SharedVoiceState sharedVoiceState;
+    MonoPolySynthesiser synth;
+    juce::SmoothedValue<float> masterGain;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginAudioProcessor)
 };

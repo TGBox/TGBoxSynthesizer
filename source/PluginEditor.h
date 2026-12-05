@@ -5,11 +5,13 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+#include <vector>
 
 #include "PluginProcessor.h"
 
 /**
- * Main plugin editor window with resizable layout and APVTS parameter attachments.
+ * Plugin editor: controls grouped along the signal flow (oscillators, filter,
+ * amplifier, performance) plus an on-screen keyboard. Resizable.
  */
 class PluginAudioProcessorEditor : public juce::AudioProcessorEditor
 {
@@ -21,29 +23,37 @@ public:
     void resized() override;
 
 private:
+    /** One parameter control: a rotary slider or, for choice parameters, a combo box. */
+    struct Control
+    {
+        juce::Slider slider;
+        juce::ComboBox comboBox;
+        juce::Label label;
+        bool isChoice = false;
+    };
+
+    /** A titled panel holding a consecutive range of controls. */
+    struct Group
+    {
+        juce::String title;
+        int firstControl = 0;
+        int numControls = 0;
+        juce::Rectangle<int> bounds;
+    };
+
+    void addGroup(const juce::String& title, std::initializer_list<std::pair<const char*, juce::String>> parameters);
+    void layoutRow(juce::Rectangle<int> row, int firstGroup, int numGroups);
+
     PluginAudioProcessor& audioProcessor;
 
     juce::Label titleLabel;
-    juce::Label subtitleLabel;
-
-    juce::Slider gainSlider;
-    juce::Label gainLabel;
-    juce::Slider attackSlider;
-    juce::Label attackLabel;
-    juce::Slider decaySlider;
-    juce::Label decayLabel;
-    juce::Slider sustainSlider;
-    juce::Label sustainLabel;
-    juce::Slider releaseSlider;
-    juce::Label releaseLabel;
     juce::MidiKeyboardComponent keyboardComponent;
+    std::vector<std::unique_ptr<Control>> controls;
+    std::vector<Group> groups;
 
-    // Declare APVTS attachments after UI controls so attachments destruct first (reverse order).
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attackAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> decayAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sustainAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> releaseAttachment;
+    // Declared after the controls so attachments are destroyed first (reverse order).
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAttachments;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginAudioProcessorEditor)
 };

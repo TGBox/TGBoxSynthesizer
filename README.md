@@ -4,7 +4,8 @@ A synthesizer VST plugin.
 
 ## Architektur & Plugin-Typ
 
-- **Typ:** Polyphoner Synthesizer / Instrument (`IS_SYNTH TRUE`, 8 Stimmen mit ADSR-Hüllkurve und integrierter Bildschirm-Klaviatur)
+- **Typ:** Subtraktiver Synthesizer / Instrument (`IS_SYNTH TRUE`, 16 Stimmen, Poly/Mono mit Glide)
+- **Klang:** 2 bandbegrenzte Oszillatoren (Sinus, Dreieck, Sägezahn, Rechteck) + Rauschen, 24-dB-Ladder-Tiefpass mit eigener Hüllkurve, Verstärker-Hüllkurve, Anschlagdynamik, Pitch-Bend (±2 Halbtöne)
 - **C++-Standard:** C++20
 - **Parameter-Management:** `juce::AudioProcessorValueTreeState` (APVTS) mit XML-State-Persistenz
 
@@ -46,3 +47,12 @@ Tipp: Nutze [pluginval](https://github.com/Tracktion/pluginval), um das gebaute 
 
 - **Plugin-IDs:** Passe `PLUGIN_MANUFACTURER_CODE` und `PLUGIN_CODE` in `CMakeLists.txt` vor einer Veröffentlichung auf eindeutige 4-Zeichen-Codes an.
 - **JUCE-Lizenz:** JUCE 8 steht wahlweise unter der **GPLv3** (Open Source) oder einer kommerziellen/kostenlosen **JUCE Personal/Indie/Pro**-Lizenz zur Verfügung.
+
+## Hörproben & Screenshot
+
+Zwei versteckte Tests helfen beim Sounddesign. Sie schreiben ihre Dateien ins aktuelle Arbeitsverzeichnis:
+
+```bash
+build/release/tests/Release/PluginTests "[.demo]"        # TGBox_demo.wav
+build/release/tests/Release/PluginTests "[.screenshot]"  # TGBox_editor.png
+```

@@ -2,109 +2,176 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include "Oscillator.h"
+#include "WarmLadderFilter.h"
+
 #include <cmath>
 
-/**
- * Sound descriptor accepted by SimpleSynthVoice.
- */
-class SimpleSynthSound : public juce::SynthesiserSound
+/** Sound parameters handed to every voice once per audio block (plain data, no allocation). */
+struct VoiceSettings
+{
+    Waveform osc1Wave = Waveform::saw;
+    Waveform osc2Wave = Waveform::saw;
+    int osc2Octave = 0;
+    float osc2DetuneCents = 7.0f;
+    float oscMix = 0.5f;
+    float noiseLevel = 0.0f;
+
+    float filterCutoffHz = 2000.0f;
+    float filterResonance = 0.2f;
+    float filterEnvAmount = 0.4f; // -1..1, scaled to +/- filterEnvOctaves
+    juce::ADSR::Parameters filterEnvelope { 0.005f, 0.4f, 0.3f, 0.4f };
+
+    juce::ADSR::Parameters ampEnvelope { 0.01f, 0.3f, 0.8f, 0.4f };
+    float velocitySensitivity = 0.7f;
+
+    float glideSeconds = 0.0f;
+};
+
+/** State shared by all voices of one synth; touched only on the audio thread. */
+struct SharedVoiceState
+{
+    double lastNoteHz = 0.0;
+};
+
+/** Sound descriptor accepted by SynthVoice. */
+class SynthSound : public juce::SynthesiserSound
 {
 public:
-    bool appliesToNote(int midiNoteNumber) override
-    {
-        juce::ignoreUnused(midiNoteNumber);
-        return true;
-    }
-
-    bool appliesToChannel(int midiChannel) override
-    {
-        juce::ignoreUnused(midiChannel);
-        return true;
-    }
+    bool appliesToNote(int) override { return true; }
+    bool appliesToChannel(int) override { return true; }
 };
 
 /**
- * Real-time safe polyphonic synthesizer voice with phase-accumulated oscillator and ADSR envelope.
+ * Subtractive synth voice: two PolyBLEP oscillators plus noise, a warm ladder lowpass
+ * with its own envelope, an amplitude envelope, velocity, pitch bend and glide.
  */
-class SimpleSynthVoice : public juce::SynthesiserVoice
+class SynthVoice : public juce::SynthesiserVoice
 {
 public:
+    static constexpr float filterEnvOctaves = 6.0f;
+    static constexpr float pitchBendSemitones = 2.0f;
+    static constexpr float filterKeyTracking = 0.5f;
+    static constexpr float voiceLevel = 0.2f;
+
+    explicit SynthVoice(SharedVoiceState& sharedStateToUse) : sharedState(sharedStateToUse) {}
+
     bool canPlaySound(juce::SynthesiserSound* sound) override
     {
-        return dynamic_cast<SimpleSynthSound*>(sound) != nullptr;
+        return dynamic_cast<SynthSound*>(sound) != nullptr;
     }
 
-    void prepareToPlay(double sampleRate, int samplesPerBlock)
+    void prepareToPlay(double sampleRate)
     {
-        juce::ignoreUnused(samplesPerBlock);
-        adsr.setSampleRate(sampleRate);
+        ampEnvelope.setSampleRate(sampleRate);
+        filterEnvelope.setSampleRate(sampleRate);
+        filter.prepare(sampleRate);
+
+        constexpr double smoothingSeconds = 0.02;
+        cutoffSmoothed.reset(sampleRate, smoothingSeconds);
+        mixSmoothed.reset(sampleRate, smoothingSeconds);
+        noiseSmoothed.reset(sampleRate, smoothingSeconds);
+        cutoffSmoothed.setCurrentAndTargetValue(settings.filterCutoffHz);
+        mixSmoothed.setCurrentAndTargetValue(settings.oscMix);
+        noiseSmoothed.setCurrentAndTargetValue(settings.noiseLevel);
+        frequencyHz.setCurrentAndTargetValue(440.0f);
     }
 
-    void updateAdsr(float attackSeconds, float decaySeconds, float sustainLevel, float releaseSeconds)
+    void setSettings(const VoiceSettings& newSettings) noexcept
     {
-        adsrParams.attack = attackSeconds;
-        adsrParams.decay = decaySeconds;
-        adsrParams.sustain = sustainLevel;
-        adsrParams.release = releaseSeconds;
-        adsr.setParameters(adsrParams);
+        settings = newSettings;
+        osc1.setWaveform(settings.osc1Wave);
+        osc2.setWaveform(settings.osc2Wave);
+        filter.setResonance(settings.filterResonance);
+        ampEnvelope.setParameters(settings.ampEnvelope);
+        filterEnvelope.setParameters(settings.filterEnvelope);
+        cutoffSmoothed.setTargetValue(settings.filterCutoffHz);
+        mixSmoothed.setTargetValue(settings.oscMix);
+        noiseSmoothed.setTargetValue(settings.noiseLevel);
     }
 
-    void startNote(int midiNoteNumber, float velocity, juce::SynthesiserSound* sound, int currentPitchWheelPosition) override
+    void startNote(int midiNoteNumber, float velocity, juce::SynthesiserSound*, int pitchWheelPosition) override
     {
-        juce::ignoreUnused(sound, currentPitchWheelPosition);
-        const double cyclesPerSecond = juce::MidiMessage::getMidiNoteInHertz(midiNoteNumber);
-        const double cyclesPerSample = cyclesPerSecond / getSampleRate();
-        angleDelta = cyclesPerSample * juce::MathConstants<double>::twoPi;
-        level = static_cast<double>(velocity) * 0.25;
-        adsr.noteOn();
+        const auto targetHz = static_cast<float>(juce::MidiMessage::getMidiNoteInHertz(midiNoteNumber));
+        const bool wasSounding = ampEnvelope.isActive();
+        const double glideStartHz = wasSounding ? frequencyHz.getCurrentValue() : sharedState.lastNoteHz;
+
+        frequencyHz.reset(getSampleRate(), settings.glideSeconds);
+        if (settings.glideSeconds > 0.0f && glideStartHz > 0.0)
+            frequencyHz.setCurrentAndTargetValue(static_cast<float>(glideStartHz));
+        else
+            frequencyHz.setCurrentAndTargetValue(targetHz);
+        frequencyHz.setTargetValue(targetHz);
+        sharedState.lastNoteHz = targetHz;
+
+        keyTrackingFactor = std::exp2(filterKeyTracking * static_cast<float>(midiNoteNumber - 60) / 12.0f);
+        velocityGain = 1.0f - settings.velocitySensitivity + settings.velocitySensitivity * velocity;
+        pitchWheelMoved(pitchWheelPosition);
+
+        if (! wasSounding)
+            filter.reset();
+
+        ampEnvelope.noteOn();
+        filterEnvelope.noteOn();
     }
 
-    void stopNote(float velocity, bool allowTailOff) override
+    void stopNote(float, bool allowTailOff) override
     {
-        juce::ignoreUnused(velocity);
-        adsr.noteOff();
-        if (! allowTailOff || ! adsr.isActive())
+        if (allowTailOff)
         {
-            clearCurrentNote();
+            ampEnvelope.noteOff();
+            filterEnvelope.noteOff();
+            return;
         }
+
+        // Hard stop (voice stealing / mono retrigger): keep envelope levels so a new note
+        // started on this voice continues smoothly from the current level.
+        clearCurrentNote();
     }
 
     void pitchWheelMoved(int newPitchWheelValue) override
     {
-        juce::ignoreUnused(newPitchWheelValue);
+        const float normalised = static_cast<float>(newPitchWheelValue - 8192) / 8192.0f;
+        pitchBendFactor = std::exp2(normalised * pitchBendSemitones / 12.0f);
     }
 
-    void controllerMoved(int controllerNumber, int newControllerValue) override
-    {
-        juce::ignoreUnused(controllerNumber, newControllerValue);
-    }
+    void controllerMoved(int, int) override {}
 
     void renderNextBlock(juce::AudioBuffer<float>& outputBuffer, int startSample, int numSamples) override
     {
         if (! isVoiceActive())
         {
+            // A hard-stopped voice that was not restarted right away starts fresh next time.
+            ampEnvelope.reset();
+            filterEnvelope.reset();
             return;
         }
 
-        while (--numSamples >= 0)
+        const double sampleRate = getSampleRate();
+        const float detuneFactor = std::exp2(static_cast<float>(settings.osc2Octave)
+                                             + settings.osc2DetuneCents / 1200.0f);
+
+        for (int i = 0; i < numSamples; ++i)
         {
-            const float env = adsr.getNextSample();
-            const float sampleValue = static_cast<float>(std::sin(currentAngle) * level) * env;
+            const double baseHz = static_cast<double>(frequencyHz.getNextValue() * pitchBendFactor);
+            const float mix = mixSmoothed.getNextValue();
+            const float noise = noiseSmoothed.getNextValue();
+
+            const float oscillators = (1.0f - mix) * osc1.process(baseHz / sampleRate)
+                                    + mix * osc2.process(baseHz * detuneFactor / sampleRate);
+            const float source = oscillators + noise * (random.nextFloat() * 2.0f - 1.0f);
+
+            const float filterEnv = filterEnvelope.getNextSample();
+            const float cutoff = cutoffSmoothed.getNextValue() * keyTrackingFactor
+                               * std::exp2(settings.filterEnvAmount * filterEnv * filterEnvOctaves);
+            filter.setCutoff(cutoff);
+
+            const float sample = filter.process(source) * ampEnvelope.getNextSample() * velocityGain * voiceLevel;
 
             for (int channel = 0; channel < outputBuffer.getNumChannels(); ++channel)
-            {
-                outputBuffer.addSample(channel, startSample, sampleValue);
-            }
+                outputBuffer.addSample(channel, startSample + i, sample);
 
-            currentAngle += angleDelta;
-            if (currentAngle >= juce::MathConstants<double>::twoPi)
-            {
-                currentAngle -= juce::MathConstants<double>::twoPi;
-            }
-
-            ++startSample;
-
-            if (! adsr.isActive())
+            if (! ampEnvelope.isActive())
             {
                 clearCurrentNote();
                 break;
@@ -113,9 +180,22 @@ public:
     }
 
 private:
-    double currentAngle = 0.0;
-    double angleDelta = 0.0;
-    double level = 0.0;
-    juce::ADSR adsr;
-    juce::ADSR::Parameters adsrParams { 0.01f, 0.2f, 0.8f, 0.3f };
+    SharedVoiceState& sharedState;
+    VoiceSettings settings;
+
+    Oscillator osc1;
+    Oscillator osc2;
+    WarmLadderFilter filter;
+    juce::ADSR ampEnvelope;
+    juce::ADSR filterEnvelope;
+    juce::Random random;
+
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> frequencyHz { 440.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmoothed { 2000.0f };
+    juce::SmoothedValue<float> mixSmoothed;
+    juce::SmoothedValue<float> noiseSmoothed;
+
+    float pitchBendFactor = 1.0f;
+    float keyTrackingFactor = 1.0f;
+    float velocityGain = 1.0f;
 };

@@ -9,7 +9,9 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 add_executable(PluginTests
+    DspTest.cpp
     PluginProcessorTest.cpp
+    RenderDemo.cpp
 )
 
 target_link_libraries(PluginTests

@@ -1,7 +1,49 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+#include "Parameters.h"
+#include "Utf8.h"
+
 #include <memory>
+
+namespace
+{
+const juce::StringArray waveformNames { "Sinus", "Dreieck", utf8("S\u00e4gezahn"), "Rechteck" };
+
+std::unique_ptr<juce::AudioParameterFloat> makeFloat(const char* id,
+                                                     const juce::String& name,
+                                                     juce::NormalisableRange<float> range,
+                                                     float defaultValue,
+                                                     const juce::String& label = {})
+{
+    return std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID(id, 1), name, range, defaultValue,
+        juce::AudioParameterFloatAttributes().withLabel(label));
+}
+
+std::unique_ptr<juce::AudioParameterFloat> makeTime(const char* id, const juce::String& name,
+                                                    float minSeconds, float maxSeconds, float defaultSeconds)
+{
+    return makeFloat(id, name, juce::NormalisableRange<float>(minSeconds, maxSeconds, 0.001f, 0.35f),
+                     defaultSeconds, "s");
+}
+
+std::unique_ptr<juce::AudioParameterFloat> makePercent(const char* id, const juce::String& name, float defaultValue)
+{
+    return makeFloat(id, name, juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), defaultValue);
+}
+
+Waveform toWaveform(const std::atomic<float>* value) noexcept
+{
+    return static_cast<Waveform>(juce::jlimit(0, 3, juce::roundToInt(value->load())));
+}
+
+juce::ADSR::Parameters toEnvelope(const std::atomic<float>* attack, const std::atomic<float>* decay,
+                                  const std::atomic<float>* sustain, const std::atomic<float>* release) noexcept
+{
+    return { attack->load(), decay->load(), sustain->load(), release->load() };
+}
+} // namespace
 
 PluginAudioProcessor::PluginAudioProcessor()
     : AudioProcessor(
@@ -10,53 +52,102 @@ PluginAudioProcessor::PluginAudioProcessor()
       ),
       apvts(*this, nullptr, "PARAMETERS", createParameterLayout())
 {
-    for (int i = 0; i < 8; ++i)
-    {
-        synth.addVoice(new SimpleSynthVoice());
-    }
-    synth.addSound(new SimpleSynthSound());
+    auto pointer = [this](const char* id) {
+        auto* value = apvts.getRawParameterValue(id);
+        jassert(value != nullptr);
+        return value;
+    };
+
+    params.osc1Wave = pointer(ParamIDs::osc1Wave);
+    params.osc2Wave = pointer(ParamIDs::osc2Wave);
+    params.osc2Octave = pointer(ParamIDs::osc2Octave);
+    params.osc2Detune = pointer(ParamIDs::osc2Detune);
+    params.oscMix = pointer(ParamIDs::oscMix);
+    params.noiseLevel = pointer(ParamIDs::noiseLevel);
+    params.filterCutoff = pointer(ParamIDs::filterCutoff);
+    params.filterResonance = pointer(ParamIDs::filterResonance);
+    params.filterEnvAmount = pointer(ParamIDs::filterEnvAmount);
+    params.filterAttack = pointer(ParamIDs::filterAttack);
+    params.filterDecay = pointer(ParamIDs::filterDecay);
+    params.filterSustain = pointer(ParamIDs::filterSustain);
+    params.filterRelease = pointer(ParamIDs::filterRelease);
+    params.ampAttack = pointer(ParamIDs::ampAttack);
+    params.ampDecay = pointer(ParamIDs::ampDecay);
+    params.ampSustain = pointer(ParamIDs::ampSustain);
+    params.ampRelease = pointer(ParamIDs::ampRelease);
+    params.velocity = pointer(ParamIDs::velocity);
+    params.glide = pointer(ParamIDs::glide);
+    params.playMode = pointer(ParamIDs::playMode);
+    params.gain = pointer(ParamIDs::gain);
+
+    for (int i = 0; i < numVoices; ++i)
+        synth.addVoice(new SynthVoice(sharedVoiceState));
+
+    synth.addSound(new SynthSound());
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout PluginAudioProcessor::createParameterLayout()
 {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
-    layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID("gain", 1),
-        "Gain",
-        juce::NormalisableRange<float>(-60.0f, 6.0f, 0.1f),
-        -6.0f,
-        juce::AudioParameterFloatAttributes().withLabel("dB")
-    ));
-    layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID("attack", 1),
-        "Attack",
-        juce::NormalisableRange<float>(0.005f, 2.0f, 0.001f, 0.4f),
-        0.02f,
-        juce::AudioParameterFloatAttributes().withLabel("s")
-    ));
-    layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID("decay", 1),
-        "Decay",
-        juce::NormalisableRange<float>(0.01f, 2.0f, 0.001f, 0.4f),
-        0.25f,
-        juce::AudioParameterFloatAttributes().withLabel("s")
-    ));
-    layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID("sustain", 1),
-        "Sustain",
-        juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f),
-        0.8f
-    ));
-    layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID("release", 1),
-        "Release",
-        juce::NormalisableRange<float>(0.01f, 4.0f, 0.001f, 0.4f),
-        0.35f,
-        juce::AudioParameterFloatAttributes().withLabel("s")
-    ));
+    // Oscillators
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID(ParamIDs::osc1Wave, 1), "Oszillator 1 Welle", waveformNames, 2));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID(ParamIDs::osc2Wave, 1), "Oszillator 2 Welle", waveformNames, 2));
+    layout.add(std::make_unique<juce::AudioParameterInt>(
+        juce::ParameterID(ParamIDs::osc2Octave, 1), "Oszillator 2 Oktave", -2, 2, 0));
+    layout.add(makeFloat(ParamIDs::osc2Detune, "Oszillator 2 Verstimmung",
+                         juce::NormalisableRange<float>(-100.0f, 100.0f, 0.1f), 7.0f, "ct"));
+    layout.add(makePercent(ParamIDs::oscMix, "Oszillator-Mix", 0.5f));
+    layout.add(makePercent(ParamIDs::noiseLevel, "Rauschen", 0.0f));
+
+    // Filter
+    layout.add(makeFloat(ParamIDs::filterCutoff, "Filter Cutoff",
+                         juce::NormalisableRange<float>(20.0f, 20000.0f, 0.1f, 0.25f), 2500.0f, "Hz"));
+    layout.add(makePercent(ParamIDs::filterResonance, "Filter Resonanz", 0.2f));
+    layout.add(makeFloat(ParamIDs::filterEnvAmount, utf8("Filter H\u00fcllkurve"),
+                         juce::NormalisableRange<float>(-1.0f, 1.0f, 0.001f), 0.35f));
+    layout.add(makeTime(ParamIDs::filterAttack, "Filter Attack", 0.001f, 5.0f, 0.005f));
+    layout.add(makeTime(ParamIDs::filterDecay, "Filter Decay", 0.005f, 5.0f, 0.5f));
+    layout.add(makePercent(ParamIDs::filterSustain, "Filter Sustain", 0.3f));
+    layout.add(makeTime(ParamIDs::filterRelease, "Filter Release", 0.005f, 8.0f, 0.5f));
+
+    // Amplifier
+    layout.add(makeTime(ParamIDs::ampAttack, "Attack", 0.001f, 5.0f, 0.005f));
+    layout.add(makeTime(ParamIDs::ampDecay, "Decay", 0.005f, 5.0f, 0.4f));
+    layout.add(makePercent(ParamIDs::ampSustain, "Sustain", 0.8f));
+    layout.add(makeTime(ParamIDs::ampRelease, "Release", 0.005f, 8.0f, 0.4f));
+    layout.add(makePercent(ParamIDs::velocity, "Anschlagdynamik", 0.7f));
+
+    // Performance and output
+    layout.add(makeTime(ParamIDs::glide, "Glide", 0.0f, 2.0f, 0.0f));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID(ParamIDs::playMode, 1), "Spielmodus", juce::StringArray { "Poly", "Mono" }, 0));
+    layout.add(makeFloat(ParamIDs::gain, utf8("Lautst\u00e4rke"),
+                         juce::NormalisableRange<float>(-60.0f, 6.0f, 0.1f), -6.0f, "dB"));
 
     return layout;
+}
+
+VoiceSettings PluginAudioProcessor::readVoiceSettings() const noexcept
+{
+    VoiceSettings settings;
+    settings.osc1Wave = toWaveform(params.osc1Wave);
+    settings.osc2Wave = toWaveform(params.osc2Wave);
+    settings.osc2Octave = juce::roundToInt(params.osc2Octave->load());
+    settings.osc2DetuneCents = params.osc2Detune->load();
+    settings.oscMix = params.oscMix->load();
+    settings.noiseLevel = params.noiseLevel->load();
+    settings.filterCutoffHz = params.filterCutoff->load();
+    settings.filterResonance = params.filterResonance->load();
+    settings.filterEnvAmount = params.filterEnvAmount->load();
+    settings.filterEnvelope = toEnvelope(params.filterAttack, params.filterDecay,
+                                         params.filterSustain, params.filterRelease);
+    settings.ampEnvelope = toEnvelope(params.ampAttack, params.ampDecay, params.ampSustain, params.ampRelease);
+    settings.velocitySensitivity = params.velocity->load();
+    settings.glideSeconds = params.glide->load();
+    return settings;
 }
 
 const juce::String PluginAudioProcessor::getName() const
@@ -81,7 +172,7 @@ bool PluginAudioProcessor::isMidiEffect() const
 
 double PluginAudioProcessor::getTailLengthSeconds() const
 {
-    return 0.0;
+    return static_cast<double>(params.ampRelease->load());
 }
 
 int PluginAudioProcessor::getNumPrograms()
@@ -112,14 +203,21 @@ void PluginAudioProcessor::changeProgramName(int index, const juce::String& newN
 
 void PluginAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    juce::ignoreUnused(samplesPerBlock);
     synth.setCurrentPlaybackSampleRate(sampleRate);
+
+    const auto settings = readVoiceSettings();
     for (int i = 0; i < synth.getNumVoices(); ++i)
     {
-        if (auto* voice = dynamic_cast<SimpleSynthVoice*>(synth.getVoice(i)))
+        if (auto* voice = dynamic_cast<SynthVoice*>(synth.getVoice(i)))
         {
-            voice->prepareToPlay(sampleRate, samplesPerBlock);
+            voice->setSettings(settings);
+            voice->prepareToPlay(sampleRate);
         }
     }
+
+    masterGain.reset(sampleRate, 0.02);
+    masterGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(params.gain->load(), -60.0f));
 }
 
 void PluginAudioProcessor::releaseResources()
@@ -139,22 +237,18 @@ void PluginAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     buffer.clear();
     keyboardState.processNextMidiBuffer(midiMessages, 0, buffer.getNumSamples(), true);
 
-    const float gainDb = apvts.getRawParameterValue("gain")->load();
-    const float attack = apvts.getRawParameterValue("attack")->load();
-    const float decay = apvts.getRawParameterValue("decay")->load();
-    const float sustain = apvts.getRawParameterValue("sustain")->load();
-    const float release = apvts.getRawParameterValue("release")->load();
-
+    const auto settings = readVoiceSettings();
     for (int i = 0; i < synth.getNumVoices(); ++i)
     {
-        if (auto* voice = dynamic_cast<SimpleSynthVoice*>(synth.getVoice(i)))
-        {
-            voice->updateAdsr(attack, decay, sustain, release);
-        }
+        if (auto* voice = dynamic_cast<SynthVoice*>(synth.getVoice(i)))
+            voice->setSettings(settings);
     }
 
+    synth.setMonophonic(juce::roundToInt(params.playMode->load()) == 1);
     synth.renderNextBlock(buffer, midiMessages, 0, buffer.getNumSamples());
-    buffer.applyGain(juce::Decibels::decibelsToGain(gainDb, -60.0f));
+
+    masterGain.setTargetValue(juce::Decibels::decibelsToGain(params.gain->load(), -60.0f));
+    masterGain.applyGain(buffer, buffer.getNumSamples());
 }
 
 bool PluginAudioProcessor::hasEditor() const
